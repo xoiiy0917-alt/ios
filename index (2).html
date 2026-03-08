@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>微信 AI 3.5 - 交互优化版</title>
+    <style>
+        :root {
+            --wechat-green: #07c160;
+            --wechat-bg: #ededed;
+            --wechat-nav-bg: #f7f7f7;
+            --wechat-border: #dbdbdb;
+            --bubble-self: #95ec69;
+            --bubble-other: #ffffff;
+            --text-main: #1a1a1a;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { font-family: -apple-system, system-ui, sans-serif; background: #000; height: 100vh; display: flex; justify-content: center; }
+
+        #app {
+            width: 100%; max-width: 500px; height: 100vh; background: var(--wechat-bg);
+            display: flex; flex-direction: column; overflow: hidden; position: relative;
+        }
+
+        /* 顶部导航 */
+        .nav-header {
+            height: 44px; background: var(--wechat-nav-bg); display: flex; align-items: center;
+            justify-content: center; border-bottom: 0.5px solid var(--wechat-border); flex-shrink: 0;
+            padding-top: env(safe-area-inset-top); height: calc(44px + env(safe-area-inset-top));
+        }
+        .nav-header h2 { font-size: 17px; font-weight: 600; color: var(--text-main); }
+        .nav-btn { position: absolute; right: 15px; background: none; border: none; padding: 5px; cursor: pointer; }
+
+        /* 线条图标 */
+        .icon { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+        
+        /* 内容滚动区 */
+        .scroll-content { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+        /* 列表项 */
+        .chat-item {
+            display: flex; padding: 12px 16px; background: white; align-items: center;
+            border-bottom: 0.5px solid #f0f0f0; transition: background 0.2s;
+        }
+        .avatar {
+            width: 48px; height: 48px; border-radius: 8px; margin-right: 12px;
+            display: flex; align-items: center; justify-content: center; color: white; font-weight: 500; font-size: 18px;
+        }
+        .chat-info { flex: 1; min-width: 0; }
+        .chat-msg { font-size: 13px; color: #999; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* 设置页样式 */
+        .settings-card { background: white; margin: 12px; border-radius: 12px; padding: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; font-size: 12px; color: #888; margin-bottom: 5px; }
+        .st-input { width: 100%; padding: 10px; border: 1px solid #eee; border-radius: 8px; font-size: 14px; background: #fafafa; outline: none; }
+        .st-input:focus { border-color: var(--wechat-green); }
+
+        /* 模型容器 */
+        .model-list-container {
+            max-height: 180px; overflow-y: auto; display: flex; flex-wrap: wrap;
+            gap: 8px; padding: 12px; border: 1px solid #f0f0f0; border-radius: 8px; 
+            margin: 10px 0; background: #fdfdfd;
+        }
+        .model-tag {
+            padding: 5px 12px; background: #eee; border-radius: 15px; font-size: 12px;
+            cursor: pointer; color: #666; transition: 0.2s;
+        }
+        .model-tag.active { background: var(--wechat-green); color: white; }
+
+        /* 底部按钮组 */
+        .btn-row { display: flex; gap: 10px; margin-top: 10px; }
+        .secondary-btn { flex: 1; background: #f0f0f0; color: #333; border: none; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+        .primary-btn { flex: 1.5; background: var(--wechat-green); color: white; border: none; padding: 12px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+
+        /* 聊天页全屏 */
+        #page-chat {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--wechat-bg); z-index: 100; display: none; flex-direction: column;
+        }
+        .msg-flow { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; }
+        .msg-row { display: flex; margin-bottom: 5px; }
+        .msg-row.new-group { margin-top: 15px; }
+        .msg-row.self { justify-content: flex-end; }
+        .msg-bubble { max-width: 75%; padding: 10px 14px; border-radius: 6px; font-size: 16px; line-height: 1.4; word-wrap: break-word; }
+        .msg-row.self .msg-bubble { background: var(--bubble-self); margin-right: 4px; }
+        .msg-row.other .msg-bubble { background: var(--bubble-other); margin-left: 4px; }
+
+        /* 输入区 */
+        .input-area {
+            background: #f7f7f7; padding: 10px 15px; display: flex; align-items: flex-end;
+            gap: 12px; border-top: 0.5px solid var(--wechat-border);
+            padding-bottom: calc(10px + env(safe-area-inset-bottom));
+        }
+        #chat-input { flex: 1; border: none; border-radius: 8px; padding: 10px; min-height: 40px; max-height: 120px; resize: none; font-size: 16px; outline: none; background: white; }
+        .circle-btn { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid #333; display: flex; align-items: center; justify-content: center; background: none; flex-shrink: 0; }
+
+        /* Tab栏 */
+        .tab-bar { height: 52px; background: var(--wechat-nav-bg); border-top: 0.5px solid var(--wechat-border); display: flex; padding-bottom: env(safe-area-inset-bottom); }
+        .tab-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #888; }
+        .tab-item.active { color: var(--wechat-green); }
+        .tab-item span { font-size: 10px; margin-top: 3px; }
+
+        /* 弹窗 */
+        .modal { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; display:none; align-items:center; justify-content:center; }
+        .modal-body { background:white; width:88%; max-width:350px; border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:15px; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="page-index" style="display: flex; flex-direction: column; flex: 1;">
+        <div class="nav-header">
+            <h2>微信</h2>
+            <button class="nav-btn" onclick="UI.openAddModal()">
+                <svg class="icon" style="color:#1a1a1a" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+        </div>
+        <div class="scroll-content" id="list-container"></div>
+    </div>
+
+    <div id="page-settings" style="display: none; flex-direction: column; flex: 1;">
+        <div class="nav-header"><h2>设置</h2></div>
+        <div class="scroll-content">
+            <div class="settings-card">
+                <div class="input-group">
+                    <label>接口地址 (Endpoint)</label>
+                    <input type="text" id="api-url" class="st-input" placeholder="https://api.openai.com/v1">
+                </div>
+                <div class="input-group">
+                    <label>API Key</label>
+                    <input type="password" id="api-key" class="st-input" placeholder="sk-...">
+                </div>
+                
+                <label style="font-size: 12px; color: #888;">选择模型 (需先拉取)</label>
+                <div class="model-list-container" id="model-list">
+                    <p style="font-size:12px; color:#ccc; width:100%; text-align:center; padding:20px;">请先拉取列表</p>
+                </div>
+
+                <div class="btn-row">
+                    <button class="secondary-btn" onclick="App.getModels()">拉取列表</button>
+                    <button class="primary-btn" onclick="App.saveConfig()">保存所有设置</button>
+                </div>
+                <p id="save-tip" style="font-size:11px; color:var(--wechat-green); text-align:center; margin-top:10px; display:none;">配置已保存并生效！</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="page-chat">
+        <div class="nav-header">
+            <button class="nav-btn" style="left:15px; right:auto;" onclick="UI.closeChat()">
+                <svg class="icon" style="width:20px;height:20px" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <h2 id="current-name"></h2>
+        </div>
+        <div class="msg-flow" id="msg-flow"></div>
+        <div class="input-area">
+            <textarea id="chat-input" rows="1" placeholder="说点什么..." oninput="UI.autoHeight(this)"></textarea>
+            <button class="circle-btn" id="plus-btn" style="display: none;" onclick="App.fetchAIResponse()">
+                <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            <button class="primary-btn" id="send-btn" style="padding: 0 15px; height: 38px; flex:none;" onclick="App.userSend()">发送</button>
+        </div>
+    </div>
+
+    <div class="tab-bar">
+        <div class="tab-item active" onclick="UI.switchTab('index', this)">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+            <span>微信</span>
+        </div>
+        <div class="tab-item" onclick="UI.switchTab('settings', this)">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>设置</span>
+        </div>
+    </div>
+
+    <div class="modal" id="add-modal">
+        <div class="modal-body">
+            <h3 style="text-align:center; font-size:16px;">新建角色</h3>
+            <input type="text" id="role-name" class="st-input" style="background:#f9f9f9" placeholder="角色昵称">
+            <textarea id="role-desc" class="st-input" style="height: 120px; background:#f9f9f9" placeholder="输入详细的人设细节..."></textarea>
+            <div class="btn-row">
+                <button class="secondary-btn" onclick="UI.toggleModal(false)">取消</button>
+                <button class="primary-btn" onclick="App.saveRole()">添加联系人</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const State = {
+        roles: JSON.parse(localStorage.getItem('v5_roles') || '[]'),
+        history: JSON.parse(localStorage.getItem('v5_history') || '{}'),
+        config: JSON.parse(localStorage.getItem('v5_config') || '{"url":"","key":"","model":""}'),
+        currId: null,
+        tempModel: "" // 暂存选中的模型，直到点保存
+    };
+
+    const UI = {
+        switchTab: (p, el) => {
+            document.getElementById('page-index').style.display = p === 'index' ? 'flex' : 'none';
+            document.getElementById('page-settings').style.display = p === 'settings' ? 'flex' : 'none';
+            document.querySelectorAll('.tab-item').forEach(i => i.classList.remove('active'));
+            el.classList.add('active');
+        },
+        toggleModal: (show) => document.getElementById('add-modal').style.display = show ? 'flex' : 'none',
+        openAddModal: () => {
+            document.getElementById('role-name').value = '';
+            document.getElementById('role-desc').value = '';
+            UI.toggleModal(true);
+        },
+        closeChat: () => {
+            document.getElementById('page-chat').style.display = 'none';
+            App.renderList();
+        },
+        autoHeight: (el) => {
+            el.style.height = '40px';
+            el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+        },
+        scrollToEnd: () => {
+            const f = document.getElementById('msg-flow');
+            f.scrollTop = f.scrollHeight;
+        }
+    };
+
+    const App = {
+        init: () => {
+            document.getElementById('api-url').value = State.config.url;
+            document.getElementById('api-key').value = State.config.key;
+            State.tempModel = State.config.model;
+            App.renderList();
+            if(State.config.url) App.getModels(true); // 静默刷新一次
+        },
+
+        saveRole: () => {
+            const name = document.getElementById('role-name').value.trim();
+            const desc = document.getElementById('role-desc').value.trim();
+            if(!name) return;
+            const id = 'r' + Date.now();
+            State.roles.push({ id, name, desc, color: `hsl(${Math.random()*360}, 60%, 45%)` });
+            localStorage.setItem('v5_roles', JSON.stringify(State.roles));
+            UI.toggleModal(false);
+            App.renderList();
+        },
+
+        renderList: () => {
+            const c = document.getElementById('list-container');
+            c.innerHTML = State.roles.map(r => {
+                const h = State.history[r.id] || [];
+                const last = h.length ? h[h.length-1].content : '还没有聊天记录';
+                return `
+                    <div class="chat-item" onclick="App.openChat('${r.id}')">
+                        <div class="avatar" style="background:${r.color}">${r.name[0]}</div>
+                        <div class="chat-info">
+                            <div style="font-size:16px; font-weight:500;">${r.name}</div>
+                            <div class="chat-msg">${last}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        },
+
+        getModels: async (isSilent = false) => {
+            const url = document.getElementById('api-url').value.trim().replace(/\/$/, "");
+            const key = document.getElementById('api-key').value.trim();
+            if(!url || !key) return;
+            
+            const listEl = document.getElementById('model-list');
+            if(!isSilent) listEl.innerHTML = '<p style="font-size:12px;color:#999;width:100%;text-align:center">正在拉取模型...</p>';
+            
+            try {
+                const res = await fetch(`${url}/models`, { headers: {'Authorization': `Bearer ${key}`} });
+                const data = await res.json();
+                const models = data.data || data; 
+                listEl.innerHTML = models.map(m => {
+                    const mid = m.id || m;
+                    const isActive = mid === State.tempModel;
+                    return `<div class="model-tag ${isActive ? 'active':''}" onclick="App.selModel('${mid}', this)">${mid}</div>`;
+                }).join('');
+            } catch(e) { 
+                if(!isSilent) listEl.innerHTML = '<p style="color:#ff4d4f;font-size:12px;width:100%;text-align:center">拉取失败，请检查配置</p>';
+            }
+        },
+
+        selModel: (id, el) => {
+            State.tempModel = id;
+            document.querySelectorAll('.model-tag').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+        },
+
+        saveConfig: () => {
+            State.config.url = document.getElementById('api-url').value.trim();
+            State.config.key = document.getElementById('api-key').value.trim();
+            State.config.model = State.tempModel;
+            localStorage.setItem('v5_config', JSON.stringify(State.config));
+            
+            const tip = document.getElementById('save-tip');
+            tip.style.display = 'block';
+            setTimeout(() => tip.style.display = 'none', 2000);
+        },
+
+        openChat: (id) => {
+            State.currId = id;
+            const role = State.roles.find(r => r.id === id);
+            document.getElementById('current-name').innerText = role.name;
+            document.getElementById('page-chat').style.display = 'flex';
+            App.renderMsgs();
+        },
+
+        renderMsgs: () => {
+            const flow = document.getElementById('msg-flow');
+            const msgs = State.history[State.currId] || [];
+            flow.innerHTML = msgs.map((m, idx) => {
+                const isNewGroup = idx === 0 || msgs[idx-1].role !== m.role;
+                return `<div class="msg-row ${m.role === 'user' ? 'self' : 'other'} ${isNewGroup ? 'new-group' : ''}">
+                    <div class="msg-bubble">${m.content}</div>
+                </div>`;
+            }).join('');
+            UI.scrollToEnd();
+        },
+
+        userSend: () => {
+            const input = document.getElementById('chat-input');
+            const val = input.value.trim();
+            if(!val) return;
+            if(!State.history[State.currId]) State.history[State.currId] = [];
+            State.history[State.currId].push({ role: 'user', content: val });
+            input.value = '';
+            UI.autoHeight(input);
+            App.renderMsgs();
+            document.getElementById('send-btn').style.display = 'none';
+            document.getElementById('plus-btn').style.display = 'flex';
+            localStorage.setItem('v5_history', JSON.stringify(State.history));
+        },
+
+        fetchAIResponse: async () => {
+            const plusBtn = document.getElementById('plus-btn');
+            const sendBtn = document.getElementById('send-btn');
+            const role = State.roles.find(r => r.id === State.currId);
+            plusBtn.innerHTML = '<span style="font-size:10px">...</span>';
+            plusBtn.disabled = true;
+
+            const systemPrompt = `你现在是${role.name}。
+[规则]
+1. 你是个活人，严禁提AI。
+2. 短信模式：简短、口语、每次分3-5条发。
+3. 背景：${role.desc}`;
+
+            try {
+                const res = await fetch(`${State.config.url}/chat/completions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${State.config.key}` },
+                    body: JSON.stringify({
+                        model: State.config.model,
+                        messages: [{ role: 'system', content: systemPrompt }, ...State.history[State.currId].slice(-10)],
+                        temperature: 0.8
+                    })
+                });
+                const data = await res.json();
+                const shortMsgs = data.choices[0].message.content.split(/[。！？\n]/).filter(s => s.trim().length > 0);
+                shortMsgs.forEach(m => State.history[State.currId].push({ role: 'assistant', content: m }));
+                App.renderMsgs();
+                localStorage.setItem('v5_history', JSON.stringify(State.history));
+            } catch(e) { alert('请求失败'); } 
+            finally {
+                plusBtn.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+                plusBtn.disabled = false;
+                plusBtn.style.display = 'none';
+                sendBtn.style.display = 'block';
+            }
+        }
+    };
+
+    App.init();
+</script>
+</body>
+</html>
